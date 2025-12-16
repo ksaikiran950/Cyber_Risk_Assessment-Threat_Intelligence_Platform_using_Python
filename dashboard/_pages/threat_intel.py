@@ -1,0 +1,88 @@
+import streamlit as st
+import plotly.express as px
+import pandas as pd
+from dashboard.data_loader import load
+
+
+def run(filters=None):
+    filters = filters or {}
+
+    st.markdown("### 🌍 Global Threat Map")
+    st.components.v1.iframe(
+    "https://threat-intel-map.netlify.app/",
+    height=500,
+    scrolling=True
+)
+    st.markdown("---")
+
+    df = load("/threat/intel")
+    if df is None or getattr(df, "empty", True):
+        st.info("No threat intelligence data available")
+        return
+
+    # normalize columns
+    df.columns = [c.lower() for c in df.columns]
+
+    # ---------------- Apply Global Filters ----------------
+    host_filter = filters.get("host")
+    if host_filter and "host" in df.columns:
+        df = df[df["host"].astype(str).str.contains(host_filter)]
+
+    # ---------------- Top Indicators ----------------
+    indicator_col = None
+    for c in ["indicator", "ioc", "type", "pattern"]:
+        if c in df.columns:
+            indicator_col = c
+            break
+
+    if indicator_col and not df.empty:
+        top = (
+            df[indicator_col]
+            .value_counts()
+            .head(10)
+            .reset_index()
+            .rename(columns={"index": indicator_col, indicator_col: "count"})
+        )
+
+        fig = px.bar(
+            top,
+            x=indicator_col,
+            y="count",
+            title="Top Threat Indicators",
+            template="plotly_dark",
+        )
+        st.plotly_chart(fig, width="stretch")
+    else:
+        st.info("No indicator data available")
+
+    # ---------------- Timeline ----------------
+    time_col = None
+    for c in ["timestamp", "time", "created_at", "date"]:
+        if c in df.columns:
+            time_col = c
+            break
+
+    if time_col:
+        try:
+            df[time_col] = pd.to_datetime(df[time_col])
+            timeline = (
+                df.groupby(pd.Grouper(key=time_col, freq="D"))
+                .size()
+                .reset_index(name="count")
+            )
+
+            fig_t = px.area(
+                timeline,
+                x=time_col,
+                y="count",
+                title="Threat Events Over Time",
+                template="plotly_dark",
+            )
+            st.plotly_chart(fig_t, width="stretch")
+        except Exception:
+            pass
+
+    st.markdown("---")
+
+    # ---------------- Data Table ----------------
+    st.dataframe(df, width="stretch")
