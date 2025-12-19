@@ -24,7 +24,21 @@ from dashboard.data_loader import load_scan_metadata
 # -------------------------------------------------
 # Page config
 # -------------------------------------------------
-st.set_page_config(page_title="Cyber Risk Dashboard", layout="wide")
+st.set_page_config(
+    page_title="Cyber Risk Assessment Dashboard",
+    layout="wide",
+)
+
+# -------------------------------------------------
+# 🔒 Hide Streamlit default UI (menu, header, footer)
+# -------------------------------------------------
+st.markdown("""
+<style>
+#MainMenu {visibility: hidden;}     /* three dots */
+footer {visibility: hidden;}        /* footer */
+header {visibility: hidden;}        /* top bar */
+</style>
+""", unsafe_allow_html=True)
 
 # -------------------------------------------------
 # Scan Type Badge (TOP)
@@ -76,7 +90,7 @@ st.markdown(
 # SIDEBAR
 # =================================================
 
-# ---------------- Navigation FIRST ----------------
+# ---------------- Navigation ----------------
 st.sidebar.header("Navigation")
 
 NAV_PAGES = {
@@ -97,42 +111,37 @@ page = NAV_PAGES[page_label]
 
 st.sidebar.markdown("---")
 
-# ---------------- Filters AFTER ----------------
+# ---------------- Filters ----------------
 st.sidebar.header("Filters")
 
 with st.sidebar.form("filter_form"):
 
-    # 1️⃣ Date range FIRST
     date_range = st.date_input(
         "Date range",
         value=[]
     )
 
-    # 2️⃣ Severity with NO default selection
     severity = st.multiselect(
         "Severity",
         options=["Critical", "High", "Medium", "Low"],
         default=[]
     )
 
-    # 3️⃣ Host input
     host = st.text_input("Host (optional)")
 
     st.form_submit_button("Apply")
-    
+
 st.sidebar.markdown("---")
 
 if st.sidebar.button("🔄 Reset Filters"):
     st.session_state.clear()
     st.rerun()
 
-
 filters = {
     "date_range": date_range,
     "severity": severity,
     "host": host,
 }
-
 
 # =================================================
 # PAGE ROUTER (LAST)
