@@ -24,20 +24,36 @@ def run(filters=None):
     risk_level = "Unknown"
 
     # ---------------- Compute Metrics ----------------
-    if nmap is not None and not nmap.empty:
-        if "host" in nmap.columns:
-            total_hosts = int(nmap["host"].nunique())
-        else:
-            total_hosts = len(nmap)
 
-    if vulns is not None and not vulns.empty:
-        total_vulns = len(vulns)
+if not nmap.empty:
+    total_hosts = nmap["host"].nunique() if "host" in nmap.columns else len(nmap)
 
-    if risk is not None and not risk.empty:
-        if "risk_score" in risk.columns:
-            threat_score = int(risk["risk_score"].iloc[0])
-        if "risk_level" in risk.columns:
-            risk_level = str(risk["risk_level"].iloc[0])
+if not vulns.empty:
+    total_vulns = len(vulns)
+
+if not risk.empty:
+    threat_score = int(risk.get("risk_score", [0])[0])
+    risk_level = str(risk.get("risk_level", ["Unknown"])[0])
+
+
+
+
+
+
+    # if nmap is not None and not nmap.empty:
+    #     if "host" in nmap.columns:
+    #         total_hosts = int(nmap["host"].nunique())
+    #     else:
+    #         total_hosts = len(nmap)
+
+    # if vulns is not None and not vulns.empty:
+    #     total_vulns = len(vulns)
+
+    # if risk is not None and not risk.empty:
+    #     if "risk_score" in risk.columns:
+    #         threat_score = int(risk["risk_score"].iloc[0])
+    #     if "risk_level" in risk.columns:
+    #         risk_level = str(risk["risk_level"].iloc[0])
 
     # ---------------- KPI Cards ----------------
     c1, c2, c3 = st.columns(3)

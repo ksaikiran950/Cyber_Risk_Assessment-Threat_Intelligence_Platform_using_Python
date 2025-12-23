@@ -19,9 +19,7 @@ def openvas_vulns():
 
 @app.get("/risk/summary")
 def risk_summary():
-    return [
-        {"host": "192.168.1.1", "total_vulns": 1, "risk_score": 78, "risk_level": "HIGH"}
-    ]
+    return {"host": "192.168.1.1", "total_vulns": 1, "risk_score": 78, "risk_level": "HIGH"}
 
 @app.get("/threat/intel")
 def threat_intel():
