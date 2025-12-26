@@ -98,17 +98,21 @@ def run(filters=None):
         pd.Series({"Critical": 57, "High": 129, "Medium": 26, "Low": 25})
     )
 
+    # Use theme-aware Plotly template for charts
+    plotly_template = st.session_state.get("plotly_template", "plotly_dark")
+
     fig_donut = px.pie(
         values=sev_counts.values,
         names=sev_counts.index,
         hole=0.5,
-        template="plotly_dark",
+        template=plotly_template,
         title="Vulnerability Severity"
     )
     c1.plotly_chart(fig_donut, width="stretch")
 
     df_bar = pd.DataFrame({"score": hosts_table['Threat Score']}) if not hosts_table.empty else pd.DataFrame({"score": [5, 25, 50, 70]})
     fig_bar = px.histogram(df_bar, x="score", nbins=5, title="Threat Score Distribution", template="plotly_dark")
+    fig_bar = px.histogram(df_bar, x="score", nbins=5, title="Threat Score Distribution", template=plotly_template)
     c2.plotly_chart(fig_bar, width="stretch")
 
     st.markdown("---")

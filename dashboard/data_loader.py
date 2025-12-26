@@ -4,89 +4,48 @@ import pandas as pd
 
 API = "http://localhost:8000"
 
-#========================================================
-# load
-#================================================
+def auth_headers():
+    token = st.session_state.get("token")
+    if token:
+        return {"Authorization": f"Bearer {token}"}
+    return {}
+
 @st.cache_data(show_spinner=False)
-def load(endpoint):
+def load(endpoint, scan_type="Normal"):
     try:
-        r = requests.get(API + endpoint, timeout=10)
+        # allow using in-memory last scan results if available (from Streamlit session)
+        if endpoint == "/nmap/results" and "last_scan_results" in st.session_state:
+            data = st.session_state.get("last_scan_results", [])
+            if isinstance(data, list):
+                return pd.DataFrame(data)
+            return pd.DataFrame([data])
+
+        r = requests.get(
+            API + endpoint,
+            params={"scan_type": scan_type},
+            headers=auth_headers(),
+            timeout=10,
+        )
         r.raise_for_status()
         data = r.json()
 
         if isinstance(data, list):
             return pd.DataFrame(data)
-        elif isinstance(data, dict):
-            return pd.DataFrame([data])
-        else:
-            return pd.DataFrame()
+        return pd.DataFrame([data])
 
-    except requests.exceptions.ConnectionError:
-        st.error("🚫 Backend API not running (FastAPI on port 8000)")
+    except Exception as e:
+        st.error(f"API error: {e}")
         return pd.DataFrame()
 
-    except requests.exceptions.RequestException as e:
-        st.error(f"API Error: {e}")
-        return pd.DataFrame()
-
-
-
-# @st.cache_data(show_spinner=False)
-# def load(endpoint):
-#     try:
-#         r = requests.get(API + endpoint, timeout=10)
-#         r.raise_for_status()
-#         return r.json()
-#     except requests.exceptions.ConnectionError:
-#         st.error("🚫 Backend API not running (FastAPI on port 8000)")
-#         return {}
-#     except requests.exceptions.Timeout:
-#         st.error("⏱ Backend API timeout")
-#         return {}
-#     except requests.exceptions.RequestException as e:
-#         st.error(f"API Error: {e}")
-#         return {}
-
-
-
-#================================================================
-# @st.cache_data(ttl=120)
-# def load(endpoint):
-#     r = requests.get(API + endpoint, timeout=10)
-#     r.raise_for_status()
-#     return pd.DataFrame(r.json())
-# ======================================================================
 @st.cache_data(ttl=60)
-def load_scan_metadata():
+def load_scan_metadata(scan_type="Normal"):
     try:
-        r = requests.get(API + "/scan/metadata")
+        r = requests.get(
+            API + "/scan/metadata",
+            params={"scan_type": scan_type},
+            headers=auth_headers(),
+            timeout=5,
+        )
         return r.json()
     except Exception:
-        return {"scan_type": "Normal"}
-    
-
-
-
-
-
-
-
-def get_shodan_data():
-    """
-    Mock / master Shodan threat intelligence data loader.
-    Replace with real Shodan API later.
-    """
-    return [
-        {
-            "ip": "192.168.1.10",
-            "ports": [22, 80],
-            "org": "Example ISP",
-            "risk": "High"
-        },
-        {
-            "ip": "192.168.1.20",
-            "ports": [443],
-            "org": "Cloud Provider",
-            "risk": "Medium"
-        }
-    ]
+        return {"scan_type": scan_type}

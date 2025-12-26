@@ -77,7 +77,11 @@ def run(filters=None):
 
     # ---------------- KPIs ----------------
     k1, k2, k3 = st.columns(3)
-    k1.metric("Unique Hosts", view["host"].nunique())
+    if "host" in view.columns:
+        k1.metric("Unique Hosts", view["host"].nunique())
+    else:
+        k1.metric("Unique Hosts", "N/A")
+
     k2.metric("Average Risk", f"{view['risk_score'].mean():.1f}")
     k3.metric(
         "High / Critical",
@@ -115,19 +119,24 @@ def run(filters=None):
     # ---------------- Automated Insights ----------------
     st.markdown("### 🧠 Automated Insights")
 
-    if not view.empty:
-        host_risk = (
-            view.groupby("host")["adjusted_risk"]
-            .mean()
-            .sort_values(ascending=False)
-        )
-        top_host = host_risk.index[0]
-        top_score = host_risk.iloc[0]
-
-        st.info(
-            f"Host **{top_host}** has the highest adjusted risk "
-            f"(**{top_score:.1f}**). Immediate investigation recommended."
-        )
+    if not view.empty and "host" in view.columns:
+        try:
+            host_risk = (
+                view.groupby("host")["adjusted_risk"]
+                .mean()
+                .sort_values(ascending=False)
+            )
+            if not host_risk.empty:
+                top_host = host_risk.index[0]
+                top_score = host_risk.iloc[0]
+                st.info(
+                    f"Host **{top_host}** has the highest adjusted risk "
+                    f"(**{top_score:.1f}**). Immediate investigation recommended."
+                )
+            else:
+                st.info("No host-based insights available")
+        except Exception:
+            st.info("No host-based insights available")
     else:
         st.info("No insights available for selected filters.")
 
@@ -136,18 +145,21 @@ def run(filters=None):
     # ---------------- Charts ----------------
     c1, c2 = st.columns([2, 1])
 
-    host_avg = (
-        view.groupby("host")["risk_score"]
-        .mean()
-        .sort_values(ascending=False)
-        .reset_index()
-    )
+    if "host" in view.columns:
+        host_avg = (
+            view.groupby("host")["risk_score"]
+            .mean()
+            .sort_values(ascending=False)
+            .reset_index()
+        )
+    else:
+        host_avg = pd.DataFrame({"host": [], "risk_score": []})
     fig_bar = px.bar(
         host_avg.head(10),
         x="host",
         y="risk_score",
         title="Top Hosts by Average Risk",
-        template="plotly_dark",
+        template=st.session_state.get("plotly_template", "plotly_dark"),
     )
     c1.plotly_chart(fig_bar, width="stretch")
 
@@ -162,7 +174,7 @@ def run(filters=None):
         names=sev_counts.index,
         hole=0.4,
         title="Risk Level Distribution",
-        template="plotly_dark",
+        template=st.session_state.get("plotly_template", "plotly_dark"),
     )
     c2.plotly_chart(fig_pie, width="stretch")
 
@@ -173,7 +185,7 @@ def run(filters=None):
             x="date",
             y="risk_score",
             title="Average Risk Over Time",
-            template="plotly_dark",
+            template=st.session_state.get("plotly_template", "plotly_dark"),
         )
         st.plotly_chart(fig_ts, width="stretch")
 
@@ -181,13 +193,16 @@ def run(filters=None):
 
     # ---------------- High Risk Hosts ----------------
     st.markdown("**High-Risk Hosts**")
-    high_hosts = (
-        view.groupby("host")["adjusted_risk"]
-        .mean()
-        .sort_values(ascending=False)
-        .reset_index()
-    )
-    st.dataframe(high_hosts, width="stretch")
+    if "host" in view.columns:
+        high_hosts = (
+            view.groupby("host")["adjusted_risk"]
+            .mean()
+            .sort_values(ascending=False)
+            .reset_index()
+        )
+        st.dataframe(high_hosts, width="stretch")
+    else:
+        st.info("No host-level risk data available")
 
     # ---------------- Export ----------------
     st.markdown("**Export**")

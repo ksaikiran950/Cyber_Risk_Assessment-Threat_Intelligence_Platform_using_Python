@@ -1,7 +1,10 @@
-
-streamlit
-pandas
-plotly
 fastapi
 uvicorn
+streamlit
 requests
+pandas
+python-jose
+passlib[bcrypt]
+xmltodict
+plotly
+reportlab

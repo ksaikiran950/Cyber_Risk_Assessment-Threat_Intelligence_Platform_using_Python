@@ -45,12 +45,12 @@ def run(filters=None):
         )
 
         fig = px.bar(
-            top,
-            x=indicator_col,
-            y="count",
-            title="Top Threat Indicators",
-            template="plotly_dark",
-        )
+                top,
+                x=indicator_col,
+                y="count",
+                title="Top Threat Indicators",
+                template=st.session_state.get("plotly_template", "plotly_dark"),
+            )
         st.plotly_chart(fig, width="stretch")
     else:
         st.info("No indicator data available")
@@ -71,13 +71,13 @@ def run(filters=None):
                 .reset_index(name="count")
             )
 
-            fig_t = px.area(
-                timeline,
-                x=time_col,
-                y="count",
-                title="Threat Events Over Time",
-                template="plotly_dark",
-            )
+            fig_t = px.line(
+                    timeline,
+                    x=time_col,
+                    y="count",
+                    title="Threats Over Time",
+                    template=st.session_state.get("plotly_template", "plotly_dark"),
+                )
             st.plotly_chart(fig_t, width="stretch")
         except Exception:
             pass

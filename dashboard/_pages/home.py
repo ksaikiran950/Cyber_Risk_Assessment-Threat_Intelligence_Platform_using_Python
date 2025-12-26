@@ -25,15 +25,30 @@ def run(filters=None):
 
     # ---------------- Compute Metrics ----------------
 
-if not nmap.empty:
-    total_hosts = nmap["host"].nunique() if "host" in nmap.columns else len(nmap)
+    # compute metrics safely (handle None / empty data)
+    if nmap is not None and not getattr(nmap, "empty", False):
+        total_hosts = nmap["host"].nunique() if "host" in nmap.columns else len(nmap)
 
-if not vulns.empty:
-    total_vulns = len(vulns)
+    if vulns is not None and not getattr(vulns, "empty", False):
+        total_vulns = len(vulns)
 
-if not risk.empty:
-    threat_score = int(risk.get("risk_score", [0])[0])
-    risk_level = str(risk.get("risk_level", ["Unknown"])[0])
+    if risk is not None and not (hasattr(risk, "empty") and risk.empty):
+        # risk may be a dict-like (from load) or a DataFrame
+        try:
+            if hasattr(risk, "columns") and "risk_score" in risk.columns:
+                threat_score = int(risk["risk_score"].iloc[0])
+            else:
+                threat_score = int(risk.get("risk_score", [0])[0])
+        except Exception:
+            pass
+
+        try:
+            if hasattr(risk, "columns") and "risk_level" in risk.columns:
+                risk_level = str(risk["risk_level"].iloc[0])
+            else:
+                risk_level = str(risk.get("risk_level", ["Unknown"])[0])
+        except Exception:
+            pass
 
 
 
@@ -79,7 +94,7 @@ if not risk.empty:
             names=sev.index,
             hole=0.4,
             title="Vulnerability Severity Distribution",
-            template="plotly_dark",
+            template=st.session_state.get("plotly_template", "plotly_dark"),
         )
 
         st.plotly_chart(fig, width="stretch")
