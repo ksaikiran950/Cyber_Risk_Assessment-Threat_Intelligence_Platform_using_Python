@@ -1,10 +1,19 @@
-
+# Python
 .venv/
 __pycache__/
 *.pyc
-.vscode/
-.DS_Store
 
+# Environment
+.env
+
+# IDE
+.idea/
+.vscode/
+
+# Database
 *.db
 *.sqlite
 *.sqlite3
+
+# Node (if any)
+node_modules/
