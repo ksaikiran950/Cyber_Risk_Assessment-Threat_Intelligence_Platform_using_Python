@@ -27,7 +27,7 @@ def run(filters=None):
     st.subheader("Threat Summary")
 
     nmap = load("/nmap/results")
-    vulns = load("/openvas/vulnerabilities")
+    vulns = load("/nmap/results")
     risk = load("/risk/summary")
 
     # fallback

@@ -9,6 +9,22 @@ import ipaddress
 import pandas as pd
 import streamlit as st
 
+# ================================
+# Session State Initialization
+# ================================
+if "scan_filter" not in st.session_state:
+    st.session_state.scan_filter = "All"
+
+if "scan_results" not in st.session_state:
+    st.session_state.scan_results = []
+
+if "selected_host" not in st.session_state:
+    st.session_state.selected_host = None
+
+if "theme_mode" not in st.session_state:
+    st.session_state.theme_mode = "Dark"
+
+
 # =================================================
 # PROJECT PATH SETUP
 # =================================================
@@ -19,18 +35,20 @@ if str(project_root) not in sys.path:
 # =================================================
 # INTERNAL IMPORTS
 # =================================================
+from dashboard.data_loader import load_scan_metadata
 from dashboard._pages import (
     home,
-    threat_summary,
-    vulnerability_insights,
-    risk_analysis,
-    threat_intel,
     nmap,
+    vulnerability_insights,
+    threat_summary,
+    threat_intel,
+    risk_analysis,
     ai_analyst,
 )
-from dashboard.data_loader import load_scan_metadata, load
 
-API = "http://localhost:8000"
+
+API = "http://127.0.0.1:8000"
+
 
 # =================================================
 # PAGE CONFIG
@@ -93,10 +111,16 @@ def search_shodan(data, ip=None, port=None, cidr=None, asn=None, org=None):
 # THEME MANAGEMENT (FROM FILE 2)
 # =================================================
 with st.sidebar:
-    st.markdown("## ⚙️ Display Settings")
-    theme_mode = st.radio("Theme Mode", ["Dark", "Light"], index=0)
+    st.markdown("## 🌗 Mode")
+    theme_mode = st.radio(
+        label="Theme Mode", 
+        options=["🌙 Dark", "☀️ Light"], 
+        index=0)
 
-if theme_mode == "Dark":
+st.session_state.theme_mode = theme_mode
+is_dark = "Dark" in theme_mode
+
+if is_dark:
     bg_color = "#000000"
     panel_bg = "#0f0f0f"
     card_bg = "#121212"
@@ -171,66 +195,91 @@ div.stButton > button:hover {{
 """, unsafe_allow_html=True)
 
 # =================================================
-# SIDEBAR — SCAN INPUTS
+# SIDEBAR — FULLY WORKING SCAN INPUTS
 # =================================================
 st.sidebar.markdown("## 🧪 Scan Inputs")
 
-if "scan_target" not in st.session_state:
-    st.session_state.scan_target = ""
-if "scan_ports" not in st.session_state:
-    st.session_state.scan_ports = ""
-
-st.session_state.scan_target = st.sidebar.text_input(
-    "Target (IP / Host / CIDR)", st.session_state.scan_target
-)
-st.session_state.scan_ports = st.sidebar.text_input(
-    "Ports (comma or range)", st.session_state.scan_ports
+# -------- Core Inputs --------
+target_input = st.sidebar.text_area(
+    "Target (IP / Host / CIDR)",
+    placeholder="192.168.1.1\nexample.com\n10.0.0.0/24"
 )
 
-st.sidebar.file_uploader("Upload targets file (optional)")
-# st.session_state.advanced_opts = st.sidebar.text_area("Advanced options (raw)")
-st.sidebar.subheader("Advanced Filters")
-cidr_query = st.sidebar.text_input("CIDR (e.g. 192.168.1.0/24)")
-asn_query = st.sidebar.text_input("ASN (e.g. AS15169)")
-org_query = st.sidebar.text_input("Organization (e.g. Google)")
+ports_input = st.sidebar.text_input(
+    "Ports (comma or range)",
+    placeholder="22,80,443 or 1-1000"
+)
 
+# -------- File Upload --------
+uploaded_file = st.sidebar.file_uploader(
+    "Upload targets file (optional)",
+    type=["txt"]
+)
 
-st.sidebar.markdown("---")
-st.sidebar.markdown("## 🎯 Scan Profile")
+targets = []
 
-if "scan_filter" not in st.session_state:
-    st.session_state.scan_filter = "Normal"
+if target_input:
+    targets.extend([t.strip() for t in target_input.splitlines() if t.strip()])
 
-st.session_state.scan_filter = st.sidebar.selectbox(
-    "Scan Profile", ["Quick", "Normal", "High"], index=1
+if uploaded_file:
+    file_targets = uploaded_file.read().decode("utf-8").splitlines()
+    targets.extend([t.strip() for t in file_targets if t.strip()])
+
+# -------- Advanced Filters --------
+st.sidebar.markdown("### Advanced Filters")
+
+cidr_query = st.sidebar.text_input(
+    "CIDR (e.g. 192.168.1.0/24)"
+)
+asn_query = st.sidebar.text_input(
+    "ASN (e.g. AS15169)"
+)
+org_query = st.sidebar.text_input(
+    "Organization (e.g. Google)"
+)
+
+# -------- Scan Profile --------
+st.sidebar.markdown("### 🎯 Scan Profile")
+
+scan_profile = st.sidebar.selectbox(
+    "Scan Profile",
+    ["Quick", "Normal", "High"],
+    index=1
 )
 
 # =================================================
-# SCAN EXECUTION MEMORY
+# RUN SCAN (FULL AUTOMATION TRIGGER)
 # =================================================
-if "last_scan_results" not in st.session_state:
-    st.session_state.last_scan_results = []
-    st.session_state.last_scan_type = None
-
 if st.sidebar.button("🚀 Run Scan"):
-    payload = {
-        "type": "nmap",
-        "target": st.session_state.scan_target,
-        "ports": st.session_state.scan_ports,
-        "scan_type": st.session_state.scan_filter,
-        "advanced": st.session_state.get("advanced_opts"),
-    }
-    try:
-        r = requests.post(f"{API}/scan/start", json=payload, timeout=30)
-        if r.ok:
-            data = r.json()
-            st.session_state.last_scan_results = data.get("results", [])
-            st.session_state.last_scan_type = data.get("type")
-            st.sidebar.success("Scan completed successfully")
-        else:
-            st.sidebar.error(f"Scan failed: {r.status_code}")
-    except Exception as e:
-        st.sidebar.error(f"Scan error: {e}")
+    if not targets:
+        st.sidebar.error("Please provide at least one target")
+    else:
+        payload = {
+            "targets": targets,
+            "ports": ports_input or None,
+            "scan_profile": scan_profile,
+            "scan_type": nmap,
+            # "filters": {
+            #     "cidr": cidr_query,
+            #     "asn": asn_query,
+            #     "organization": org_query
+            }
+    
+
+        try:
+            r = requests.post(
+                f"{API}/scan/start",
+                json=payload,
+                timeout=120
+            )
+
+            if r.ok:
+                st.sidebar.success("✅ Scan started successfully")
+            else:
+                st.sidebar.error(f"❌ Scan failed ({r.status_code})")
+
+        except Exception as e:
+            st.sidebar.error(f"Backend error: {e}")
 
 # =================================================
 # SCAN METADATA STATE
@@ -252,76 +301,48 @@ st.markdown(
 # MAIN TABS
 # =================================================
 tabs = [
-    "Overview",
-    "Nmap",
-    "OpenVAS",
-    "Threat Summary",
-    "Vulnerability Insights",
-    "Risk Analysis",
-    "Threat Intel",
-    "AI Analyst",
-    "Compliance",
+    "🏠 Overview",
+    "🛰️ Nmap",
+    "🐞 Vulnerability Insights",
+    "⚠️ Threat Summary",
+    "🌍 Threat Intel",
+    "📊 Risk Analysis",
+    "🧠 AI Analyst",
+    "📜 Reports",
 ]
 
 tab_objs = st.tabs(tabs)
 
 # =================================================
-# TAB: OVERVIEW
-# =================================================
-# TAB CONTENTS
+# TAB IMPLEMENTATIONS
 # =================================================
 with tab_objs[0]:
-    try:
-        home.run({"scan_type": st.session_state.scan_filter})
-    except Exception:
-        if st.session_state.last_scan_results:
-            st.dataframe(pd.DataFrame(st.session_state.last_scan_results))
-        else:
-            st.info("No recent scans")
+    home.run()
 
 with tab_objs[1]:
-    try:
-        nmap.run({"scan_type": st.session_state.scan_filter})
-    except Exception:
-        df = load("/nmap/results")
-        if df is not None and not df.empty:
-            st.dataframe(df)
-        else:
-            st.info("No Nmap data")
+    nmap.run()
 
 with tab_objs[2]:
-    df = load("/openvas/vulnerabilities", st.session_state.scan_filter)
-    if df is not None and not df.empty:
-        st.dataframe(df)
-    else:
-        st.info("No OpenVAS data")
+    vulnerability_insights.run()
 
 with tab_objs[3]:
-    threat_summary.run({"scan_type": st.session_state.scan_filter})
+    threat_summary.run()
 
 with tab_objs[4]:
-    vulnerability_insights.run({"scan_type": st.session_state.scan_filter})
+    threat_intel.run()
 
 with tab_objs[5]:
-    risk_analysis.run({"scan_type": st.session_state.scan_filter})
+    risk_analysis.run()
 
 with tab_objs[6]:
-    threat_intel.run({"scan_type": st.session_state.scan_filter})
+    ai_analyst.run()
 
 with tab_objs[7]:
     try:
-        ai_analyst.run({"scan_type": st.session_state.scan_filter})
-    except Exception:
-        st.info("AI Analyst unavailable")
-
-with tab_objs[8]:
-    try:
-        r = requests.get(f"{API}/compliance/report", timeout=5)
+        r = requests.get(f"{API}/reports/latest", timeout=5)
         if r.ok:
-            st.dataframe(
-                pd.DataFrame(list(r.json().items()), columns=["Framework", "Status"])
-            )
+            st.dataframe(pd.DataFrame(r.json()))
         else:
-            st.info("No compliance data")
+            st.info("No reports available")
     except Exception:
-        st.info("Compliance service unavailable")
+        st.info("Report service unavailable")

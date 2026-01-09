@@ -7,6 +7,10 @@ from dashboard.utils.pdf_export import generate_executive_pdf
 
 
 def _sample_data():
+    """
+    Fallback sample data when backend returns no data.
+    Used only for UI continuity.
+    """
     dates = pd.date_range(end=pd.Timestamp.today(), periods=7, freq="D")
     hosts = ["192.168.1.1", "192.168.1.2", "192.168.1.3", "192.168.1.4"]
     rows = []
@@ -30,16 +34,22 @@ def run(filters=None):
     st.markdown("<div class='section-title'>Risk Analysis</div>", unsafe_allow_html=True)
 
     # ---------------- Load Data ----------------
+    # Load risk summary from backend (expected as DataFrame)
     df = load("/risk/summary")
+
+    # Fallback to sample data if backend returns empty / invalid data
     if df is None or getattr(df, "empty", True):
         df = _sample_data()
 
     # ---------------- Normalize ----------------
+    # Normalize column names for consistency
     df.columns = [c.lower() for c in df.columns]
 
+    # Normalize risk_level values
     if "risk_level" in df.columns:
         df["risk_level"] = df["risk_level"].astype(str).str.title()
 
+    # Ensure date column is datetime
     if "date" in df.columns:
         df["date"] = pd.to_datetime(df["date"], errors="coerce")
 
@@ -65,28 +75,40 @@ def run(filters=None):
     # ---------------- Apply Filters ----------------
     view = df.copy()
 
-    if selected_hosts:
+    if selected_hosts and "host" in view.columns:
         view = view[view["host"].isin(selected_hosts)]
 
-    if selected_levels:
+    if selected_levels and "risk_level" in view.columns:
         view = view[view["risk_level"].isin(selected_levels)]
 
-    if selected_range and len(selected_range) == 2:
+    if selected_range and len(selected_range) == 2 and "date" in view.columns:
         start, end = pd.to_datetime(selected_range[0]), pd.to_datetime(selected_range[1])
         view = view[(view["date"] >= start) & (view["date"] <= end)]
 
     # ---------------- KPIs ----------------
     k1, k2, k3 = st.columns(3)
+
+    # Unique hosts KPI
     if "host" in view.columns:
         k1.metric("Unique Hosts", view["host"].nunique())
     else:
         k1.metric("Unique Hosts", "N/A")
 
-    k2.metric("Average Risk", f"{view['risk_score'].mean():.1f}")
-    k3.metric(
-        "High / Critical",
-        int(view["risk_level"].isin(["Critical", "High"]).sum()),
-    )
+    # ✅ SAFE: Average Risk KPI (prevents KeyError)
+    if "risk_score" in view.columns and not view["risk_score"].empty:
+        avg_risk = view["risk_score"].mean()
+    else:
+        avg_risk = 0
+
+    k2.metric("Average Risk", f"{avg_risk:.1f}")
+
+    # High / Critical count KPI
+    if "risk_level" in view.columns:
+        high_count = int(view["risk_level"].isin(["Critical", "High"]).sum())
+    else:
+        high_count = 0
+
+    k3.metric("High / Critical", high_count)
 
     st.markdown("---")
 
@@ -106,12 +128,16 @@ def run(filters=None):
 
     view = view.copy()
 
-    if "exposure" not in view.columns:
+    # ✅ SAFE: exposure calculation only if risk_score exists
+    if "risk_score" in view.columns:
         rng = (view["risk_score"].max() - view["risk_score"].min()) or 1
         view["exposure"] = ((view["risk_score"] - view["risk_score"].min()) / rng) * 100
+    else:
+        view["exposure"] = 0
 
+    # Adjusted risk calculation (logic unchanged)
     view["adjusted_risk"] = (
-        view["risk_score"]
+        view.get("risk_score", 0)
         * (1 + exposure_weight * (view["exposure"] / 100))
         * (1 + vuln_weight)
     ).clip(0, 100)
@@ -145,7 +171,7 @@ def run(filters=None):
     # ---------------- Charts ----------------
     c1, c2 = st.columns([2, 1])
 
-    if "host" in view.columns:
+    if "host" in view.columns and "risk_score" in view.columns:
         host_avg = (
             view.groupby("host")["risk_score"]
             .mean()
@@ -154,6 +180,7 @@ def run(filters=None):
         )
     else:
         host_avg = pd.DataFrame({"host": [], "risk_score": []})
+
     fig_bar = px.bar(
         host_avg.head(10),
         x="host",
@@ -163,12 +190,16 @@ def run(filters=None):
     )
     c1.plotly_chart(fig_bar, width="stretch")
 
-    sev_counts = (
-        view["risk_level"]
-        .value_counts()
-        .reindex(["Critical", "High", "Medium", "Low"])
-        .fillna(0)
-    )
+    if "risk_level" in view.columns:
+        sev_counts = (
+            view["risk_level"]
+            .value_counts()
+            .reindex(["Critical", "High", "Medium", "Low"])
+            .fillna(0)
+        )
+    else:
+        sev_counts = pd.Series([0, 0, 0, 0], index=["Critical", "High", "Medium", "Low"])
+
     fig_pie = px.pie(
         values=sev_counts.values,
         names=sev_counts.index,
@@ -178,7 +209,7 @@ def run(filters=None):
     )
     c2.plotly_chart(fig_pie, width="stretch")
 
-    if "date" in view.columns:
+    if "date" in view.columns and "risk_score" in view.columns:
         ts = view.groupby("date")["risk_score"].mean().reset_index()
         fig_ts = px.line(
             ts,
@@ -219,10 +250,8 @@ def run(filters=None):
         generate_executive_pdf(
             summary={
                 "module": "Risk Analysis",
-                "hosts": view["host"].nunique(),
-                "avg_risk": float(view["risk_score"].mean()),
-                "high_risk_hosts": int(
-                    view["risk_level"].isin(["Critical", "High"]).sum()
-                ),
+                "hosts": view["host"].nunique() if "host" in view.columns else 0,
+                "avg_risk": float(avg_risk),
+                "high_risk_hosts": high_count,
             }
         )

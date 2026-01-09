@@ -1,7 +1,7 @@
 import streamlit as st
 import plotly.express as px
 import pandas as pd
-from dashboard.data_loader import load
+from dashboard.data_loader import load_scan_metadata,load
 from dashboard.utils.pdf_export import generate_executive_pdf
 import tempfile
 import os
@@ -14,7 +14,7 @@ def run(filters=None):
 
     # ---------------- Load Data ----------------
     nmap = load("/nmap/results")
-    vulns = load("/openvas/vulnerabilities")
+    vulns = load("/nmap/results")
     risk = load("/risk/summary")
 
     # ---------------- Defaults ----------------

@@ -1,51 +1,103 @@
-import streamlit as st
 import requests
 import pandas as pd
+import streamlit as st
+from typing import Any, Dict, List, Optional
 
-API = "http://localhost:8000"
+# =================================================
+# BACKEND API BASE URL
+# =================================================
+API = "http://127.0.0.1:8000"
 
-def auth_headers():
-    token = st.session_state.get("token")
-    if token:
-        return {"Authorization": f"Bearer {token}"}
-    return {}
 
-@st.cache_data(show_spinner=False)
-def load(endpoint, scan_type="Normal"):
+# =================================================
+# GENERIC JSON FETCHER
+# =================================================
+def fetch_json(endpoint: str) -> Optional[Any]:
+    """
+    Fetch raw JSON data from backend.
+    Used by all dashboard pages.
+    """
     try:
-        # allow using in-memory last scan results if available (from Streamlit session)
-        if endpoint == "/nmap/results" and "last_scan_results" in st.session_state:
-            data = st.session_state.get("last_scan_results", [])
-            if isinstance(data, list):
-                return pd.DataFrame(data)
-            return pd.DataFrame([data])
+        r = requests.get(f"{API}{endpoint}", timeout=10)
+        if r.ok:
+            return r.json()
+    except Exception as e:
+        st.error(f"API error ({endpoint}): {e}")
+    return None
 
-        r = requests.get(
-            API + endpoint,
-            params={"scan_type": scan_type},
-            headers=auth_headers(),
-            timeout=10,
-        )
-        r.raise_for_status()
-        data = r.json()
 
-        if isinstance(data, list):
-            return pd.DataFrame(data)
+# =================================================
+# GENERIC DATAFRAME FETCHER
+# =================================================
+def fetch_df(endpoint: str) -> pd.DataFrame:
+    """
+    Fetch backend endpoint and return as DataFrame.
+    """
+    data = fetch_json(endpoint)
+
+    if isinstance(data, list):
+        return pd.DataFrame(data)
+
+    if isinstance(data, dict):
+        # common API pattern: {"data": [...]}
+        if "data" in data and isinstance(data["data"], list):
+            return pd.DataFrame(data["data"])
         return pd.DataFrame([data])
 
-    except Exception as e:
-        st.error(f"API error: {e}")
-        return pd.DataFrame()
+    return pd.DataFrame()
 
-@st.cache_data(ttl=60)
-def load_scan_metadata(scan_type="Normal"):
-    try:
-        r = requests.get(
-            API + "/scan/metadata",
-            params={"scan_type": scan_type},
-            headers=auth_headers(),
-            timeout=5,
-        )
-        return r.json()
-    except Exception:
-        return {"scan_type": scan_type}
+
+# =================================================
+# SCAN METADATA (USED BY HEADER / SUMMARY)
+# =================================================
+@st.cache_data(show_spinner=False)
+def load_scan_metadata(endpoint: str = "/scan/metadata") -> Dict[str, Any]:
+    """
+    Load scan metadata (JSON only).
+    """
+    data = fetch_json(endpoint)
+    return data if isinstance(data, dict) else {}
+
+
+# =================================================
+# MAIN UI LOADER (ALWAYS RETURNS DATAFRAME)
+# =================================================
+def load(endpoint: str = "/nmap/results") -> pd.DataFrame:
+    """
+    UI-safe loader.
+    ALWAYS returns a Pandas DataFrame.
+    """
+    return fetch_df(endpoint)
+
+
+# =================================================
+# CONVENIENCE LOADERS (OPTIONAL)
+# =================================================
+def load_scan_results() -> pd.DataFrame:
+    """
+    Fetch latest raw scan results as DataFrame.
+    """
+    return fetch_df("/scan/results")
+
+
+def load_risk_summary() -> Dict[str, Any]:
+    """
+    Fetch aggregated risk summary (JSON).
+    """
+    data = fetch_json("/risk/summary")
+    return data if isinstance(data, dict) else {}
+
+
+def load_threat_intel() -> pd.DataFrame:
+    """
+    Fetch threat intelligence data as DataFrame.
+    """
+    return fetch_df("/threat/intel")
+
+
+def load_latest_report() -> Dict[str, Any]:
+    """
+    Fetch latest audit-ready report.
+    """
+    data = fetch_json("/reports/latest")
+    return data if isinstance(data, dict) else {}

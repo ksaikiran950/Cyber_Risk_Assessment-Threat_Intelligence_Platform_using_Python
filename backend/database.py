@@ -1,31 +1,40 @@
 import sqlite3
 from pathlib import Path
 import json
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List
 
-# Use a DB file colocated with the backend code so the project is self-contained
+# =================================================
+# DATABASE PATH (self-contained backend)
+# =================================================
 BASE_DIR = Path(__file__).resolve().parent
 DB_NAME = str(BASE_DIR / "cratip.db")
 
 
+# =================================================
+# CONNECTION
+# =================================================
 def get_connection() -> sqlite3.Connection:
-    conn = sqlite3.connect(DB_NAME)
+    conn = sqlite3.connect(DB_NAME, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     return conn
 
 
+# =================================================
+# INITIALIZE DATABASE
+# =================================================
 def init_db() -> None:
-    """Create application tables used by the project.
+    """
+    Create all application tables.
 
-    Tables added:
-      - users: kept for compatibility (authentication removed elsewhere)
-      - audit_logs: persistent audit entries from the dashboard
-      - scans: optional storage for scan results
+    Tables:
+      - users       : compatibility table
+      - audit_logs  : dashboard audit trail
+      - scans       : stores scan results (Layer 1 output)
     """
     conn = get_connection()
     cur = conn.cursor()
 
-    # users table (kept for compatibility; role defaults to 'user')
+    # users table (kept for compatibility)
     cur.execute(
         """
         CREATE TABLE IF NOT EXISTS users (
@@ -50,7 +59,7 @@ def init_db() -> None:
         """
     )
 
-    # scans table - stores basic metadata and a JSON payload of results
+    # scans table
     cur.execute(
         """
         CREATE TABLE IF NOT EXISTS scans (
@@ -68,31 +77,99 @@ def init_db() -> None:
     conn.close()
 
 
+# =================================================
+# AUDIT LOGGING (USED BY DASHBOARD ACTIONS)
+# =================================================
 def log_audit(entry: Dict[str, Any]) -> None:
-    """Insert an audit log entry into the `audit_logs` table.
-
-    Expects a dict containing at least `time` and `action`. Other keys are optional.
+    """
+    Insert an audit log entry.
     """
     conn = get_connection()
     cur = conn.cursor()
-    timestamp = entry.get("time") or entry.get("timestamp") or entry.get("ts")
-    username = entry.get("user") or entry.get("username")
-    action = entry.get("action")
-    details = entry.get("details")
+
     cur.execute(
         "INSERT INTO audit_logs (timestamp, username, action, details) VALUES (?, ?, ?, ?)",
-        (timestamp, username, action, json.dumps(details) if isinstance(details, (dict, list)) else details),
+        (
+            entry.get("timestamp"),
+            entry.get("username"),
+            entry.get("action"),
+            json.dumps(entry.get("details")) if isinstance(entry.get("details"), (dict, list)) else entry.get("details"),
+        ),
     )
+
     conn.commit()
     conn.close()
 
 
-def save_scan(scan_type: str, target: Optional[str], ports: Optional[str], results: Any) -> None:
+# =================================================
+# SAVE SCAN RESULTS (CALLED BY /scan/start)
+# =================================================
+def save_scan(
+    scan_type: str,
+    target: Optional[str],
+    ports: Optional[str],
+    results: Any
+) -> None:
+    """
+    Store raw scan results from Layer 1.
+    """
     conn = get_connection()
     cur = conn.cursor()
+
     cur.execute(
         "INSERT INTO scans (scan_type, target, ports, results_json) VALUES (?, ?, ?, ?)",
         (scan_type, target, ports, json.dumps(results)),
     )
+
     conn.commit()
     conn.close()
+
+
+# =================================================
+# FETCH LATEST SCAN RESULTS (USED BY DASHBOARD)
+# =================================================
+def get_latest_scan() -> List[Dict[str, Any]]:
+    """
+    Fetch the most recent scan results.
+    Used by:
+      - /scan/results
+      - /risk/summary
+      - /threat/intel
+    """
+    conn = get_connection()
+    cur = conn.cursor()
+
+    cur.execute(
+        "SELECT results_json FROM scans ORDER BY id DESC LIMIT 1"
+    )
+    row = cur.fetchone()
+    conn.close()
+
+    if row and row["results_json"]:
+        return json.loads(row["results_json"])
+    return []
+
+
+# =================================================
+# FETCH SCAN METADATA (OPTIONAL)
+# =================================================
+def get_scan_metadata() -> Dict[str, Any]:
+    """
+    Fetch metadata of the latest scan.
+    """
+    conn = get_connection()
+    cur = conn.cursor()
+
+    cur.execute(
+        """
+        SELECT id, scan_type, target, ports, created_at
+        FROM scans
+        ORDER BY id DESC
+        LIMIT 1
+        """
+    )
+
+    row = cur.fetchone()
+    conn.close()
+
+    return dict(row) if row else {}
